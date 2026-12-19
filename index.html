@@ -6,8 +6,39 @@
 <title>Камера наблюдения</title>
 <style>
   body { margin:0; background:#000; color:#fff; font-family:sans-serif; }
-  video { width:100%; max-height:70vh; background:#000; }
-  #status { padding:12px; font-size:16px; white-space:pre-wrap; }
+  video { width:100%; max-height:50vh; background:#000; }
+  #status { padding:10px 12px; font-size:15px; white-space:pre-wrap; }
+  .panel {
+    padding:12px;
+    background:#111;
+    border-top:1px solid #222;
+    display:flex;
+    flex-direction:column;
+    gap:8px;
+  }
+  input[type="text"] {
+    width:100%;
+    box-sizing:border-box;
+    padding:10px;
+    border-radius:8px;
+    border:1px solid #333;
+    background:#1a1a1a;
+    color:#fff;
+    font-size:15px;
+  }
+  button {
+    padding:12px;
+    border-radius:8px;
+    border:none;
+    background:#2563eb;
+    color:#fff;
+    font-size:15px;
+    font-weight:600;
+    cursor:pointer;
+  }
+  button:active { opacity:0.8; }
+  button.secondary { background:#374151; }
+  button.green { background:#16a34a; }
 </style>
 </head>
 <body>
@@ -15,8 +46,14 @@
 <canvas id="c" style="display:none"></canvas>
 <div id="status">Запуск камеры...</div>
 
+<div class="panel">
+  <input id="msg" type="text" placeholder="Написать сообщение в Telegram..." />
+  <button class="green" id="sendMsg">📤 Отправить сообщение</button>
+  <button id="ping">🔍 Проверить связь</button>
+</div>
+
 <script>
-const SERVER_URL = "https://camera-notify.m24s1tn1kof.workers.dev/motion";
+const SERVER_URL = "https://camera-notify.m24s1tn1kof.workers.dev"; // без /motion
 const THRESHOLD = 5;
 const INTERVAL_MS = 1000;
 
@@ -24,6 +61,10 @@ const v = document.getElementById('v');
 const c = document.getElementById('c');
 const ctx = c.getContext('2d');
 const statusEl = document.getElementById('status');
+const msgInput = document.getElementById('msg');
+const sendBtn = document.getElementById('sendMsg');
+const pingBtn = document.getElementById('ping');
+
 let prev = null;
 
 navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } })
@@ -54,7 +95,7 @@ setInterval(async () => {
     if (avg > THRESHOLD) {
       statusEl.textContent = "🚨 Движение! Отправляю уведомление...";
       try {
-        const r = await fetch(SERVER_URL, { method: "POST" });
+        const r = await fetch(SERVER_URL + "/motion", { method: "POST" });
         if (r.ok) {
           statusEl.textContent = "🚨 Движение! Уведомление отправлено в Telegram.";
         } else {
@@ -67,6 +108,46 @@ setInterval(async () => {
   }
   prev = cur;
 }, INTERVAL_MS);
+
+// Отправка сообщения
+sendBtn.addEventListener("click", async () => {
+  const text = msgInput.value.trim();
+  if (!text) {
+    statusEl.textContent = "Введите текст сообщения!";
+    return;
+  }
+  statusEl.textContent = "Отправляю сообщение...";
+  try {
+    const r = await fetch(SERVER_URL + "/message", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text })
+    });
+    if (r.ok) {
+      statusEl.textContent = "✅ Сообщение отправлено в Telegram.";
+      msgInput.value = "";
+    } else {
+      statusEl.textContent = "Ошибка сервера: " + r.status;
+    }
+  } catch (e) {
+    statusEl.textContent = "Ошибка отправки: " + e.message;
+  }
+});
+
+// Проверка связи
+pingBtn.addEventListener("click", async () => {
+  statusEl.textContent = "Проверяю связь...";
+  try {
+    const r = await fetch(SERVER_URL + "/ping", { method: "POST" });
+    if (r.ok) {
+      statusEl.textContent = "✅ Связь проверена — сообщение отправлено в Telegram.";
+    } else {
+      statusEl.textContent = "Ошибка сервера: " + r.status;
+    }
+  } catch (e) {
+    statusEl.textContent = "Ошибка проверки: " + e.message;
+  }
+});
 </script>
 </body>
 </html>
