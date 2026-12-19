@@ -52,19 +52,16 @@ setInterval(async () => {
     const avg = diff / (cur.length / 4);
 
     if (avg > THRESHOLD) {
-      statusEl.textContent = "⚠️ Есть движение (разница " + avg.toFixed(1) + "), отправляю...";
+      statusEl.textContent = "🚨 Движение! Отправляю уведомление...";
       try {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 8000);
-        const r = await fetch(SERVER_URL, {
-          method: "POST",
-          signal: controller.signal
-        });
-        clearTimeout(timer);
-        const text = await r.text();
-        statusEl.textContent = "Ответ сервера: " + r.status + " — " + text;
+        const r = await fetch(SERVER_URL, { method: "POST" });
+        if (r.ok) {
+          statusEl.textContent = "🚨 Движение! Уведомление отправлено в Telegram.";
+        } else {
+          statusEl.textContent = "Движение есть, но сервер ответил ошибкой " + r.status;
+        }
       } catch (e) {
-        statusEl.textContent = "Ошибка: " + e.name + " — " + e.message;
+        statusEl.textContent = "Ошибка отправки: " + e.message;
       }
     }
   }
