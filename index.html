@@ -87,8 +87,9 @@
   <div class="panel">
     <label for="cooldown">Частота уведомлений:</label>
     <select id="cooldown">
+      <option value="0" selected>Без ограничений (моментально)</option>
       <option value="10">Раз в 10 секунд</option>
-      <option value="30" selected>Раз в 30 секунд</option>
+      <option value="30">Раз в 30 секунд</option>
       <option value="60">Раз в 1 минуту</option>
       <option value="300">Раз в 5 минут</option>
     </select>
@@ -114,7 +115,7 @@ const pingBtn = document.getElementById('ping');
 const cooldownSelect = document.getElementById('cooldown');
 
 let prev = null;
-let lastSent = 0; // время последнего уведомления о движении
+let lastSent = 0;
 
 navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } })
   .then(stream => {
