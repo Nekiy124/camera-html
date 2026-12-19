@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Камера наблюдения</title>
+<style>
+  body { margin:0; background:#000; color:#fff; font-family:sans-serif; }
+  video { width:100%; max-height:70vh; background:#000; }
+  #status { padding:12px; font-size:16px; }
+</style>
+</head>
+<body>
+<video id="v" autoplay playsinline muted></video>
+<canvas id="c" style="display:none"></canvas>
+<div id="status">Запуск камеры...</div>
+
+<script>
+const SERVER_URL = "https://camera-notify.m24s1tn1kof.workers.dev/motion";
+const THRESHOLD = 20;
+const INTERVAL_MS = 1000;
+
+const v = document.getElementById('v');
+const c = document.getElementById('c');
+const ctx = c.getContext('2d');
+const statusEl = document.getElementById('status');
+let prev = null;
+
+navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } })
+  .then(stream => {
+    v.srcObject = stream;
+    statusEl.textContent = "Камера работает. Идёт наблюдение...";
+  })
+  .catch(err => {
+    statusEl.textContent = "Ошибка доступа к камере: " + err.message;
+  });
+
+setInterval(async () => {
+  if (!v.videoWidth) return;
+  c.width = v.videoWidth;
+  c.height = v.videoHeight;
+  ctx.drawImage(v, 0, 0, c.width, c.height);
+  const cur = ctx.getImageData(0, 0, c.width, c.height).data;
+
+  if (prev) {
+    let diff = 0;
+    for (let i = 0; i < cur.length; i += 4) {
+      diff += Math.abs(cur[i] - prev[i])
+            + Math.abs(cur[i+1] - prev[i+1])
+            + Math.abs(cur[i+2] - prev[i+2]);
+    }
+    const avg = diff / (cur.length / 4);
+
+    if (avg > THRESHOLD) {
+      try {
+        const r = await fetch(SERVER_URL, { method: "POST" });
+        if (r.ok) statusEl.textContent = "🚨 Движение! Уведомление отправлено.";
+        else statusEl.textContent = "Движение есть, но уведомление на паузе (антидребезг).";
+      } catch (e) {
+        statusEl.textContent = "Ошибка отправки: " + e.message;
+      }
+    }
+  }
+  prev = cur;
+}, INTERVAL_MS);
+</script>
+</body>
+</html>
