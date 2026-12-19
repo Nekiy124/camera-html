@@ -5,55 +5,81 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Камера наблюдения</title>
 <style>
-  body { margin:0; background:#000; color:#fff; font-family:sans-serif; }
-  video { width:100%; max-height:50vh; background:#000; }
-  #status { padding:10px 12px; font-size:15px; white-space:pre-wrap; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: #000;
+    color: #fff;
+    font-family: sans-serif;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  #app {
+    min-height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+  video {
+    width: 100%;
+    max-height: 45vh;
+    background: #000;
+    flex-shrink: 0;
+  }
+  #status {
+    padding: 10px 12px;
+    font-size: 15px;
+    white-space: pre-wrap;
+    flex-shrink: 0;
+  }
   .panel {
-    padding:12px;
-    background:#111;
-    border-top:1px solid #222;
-    display:flex;
-    flex-direction:column;
-    gap:8px;
+    padding: 12px;
+    background: #111;
+    border-top: 1px solid #222;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex-shrink: 0;
   }
   input[type="text"] {
-    width:100%;
-    box-sizing:border-box;
-    padding:10px;
-    border-radius:8px;
-    border:1px solid #333;
-    background:#1a1a1a;
-    color:#fff;
-    font-size:15px;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 10px;
+    border-radius: 8px;
+    border: 1px solid #333;
+    background: #1a1a1a;
+    color: #fff;
+    font-size: 15px;
   }
   button {
-    padding:12px;
-    border-radius:8px;
-    border:none;
-    background:#2563eb;
-    color:#fff;
-    font-size:15px;
-    font-weight:600;
-    cursor:pointer;
+    padding: 12px;
+    border-radius: 8px;
+    border: none;
+    background: #2563eb;
+    color: #fff;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
   }
-  button:active { opacity:0.8; }
-  button.secondary { background:#374151; }
-  button.green { background:#16a34a; }
+  button:active { opacity: 0.8; }
+  button.green { background: #16a34a; }
 </style>
 </head>
 <body>
-<video id="v" autoplay playsinline muted></video>
-<canvas id="c" style="display:none"></canvas>
-<div id="status">Запуск камеры...</div>
+<div id="app">
+  <video id="v" autoplay playsinline muted></video>
+  <canvas id="c" style="display:none"></canvas>
+  <div id="status">Запуск камеры...</div>
 
-<div class="panel">
-  <input id="msg" type="text" placeholder="Написать сообщение в Telegram..." />
-  <button class="green" id="sendMsg">📤 Отправить сообщение</button>
-  <button id="ping">🔍 Проверить связь</button>
+  <div class="panel">
+    <input id="msg" type="text" placeholder="Написать сообщение в Telegram..." />
+    <button class="green" id="sendMsg">📤 Отправить сообщение</button>
+    <button id="ping">🔍 Проверить связь</button>
+  </div>
 </div>
 
 <script>
-const SERVER_URL = "https://camera-notify.m24s1tn1kof.workers.dev"; // без /motion
+const SERVER_URL = "https://camera-notify.m24s1tn1kof.workers.dev";
 const THRESHOLD = 5;
 const INTERVAL_MS = 1000;
 
@@ -109,7 +135,6 @@ setInterval(async () => {
   prev = cur;
 }, INTERVAL_MS);
 
-// Отправка сообщения
 sendBtn.addEventListener("click", async () => {
   const text = msgInput.value.trim();
   if (!text) {
@@ -134,7 +159,6 @@ sendBtn.addEventListener("click", async () => {
   }
 });
 
-// Проверка связи
 pingBtn.addEventListener("click", async () => {
   statusEl.textContent = "Проверяю связь...";
   try {
