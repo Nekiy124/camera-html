@@ -41,6 +41,19 @@
     gap: 8px;
     flex-shrink: 0;
   }
+  label {
+    font-size: 14px;
+    color: #aaa;
+  }
+  select {
+    width: 100%;
+    padding: 10px;
+    border-radius: 8px;
+    border: 1px solid #333;
+    background: #1a1a1a;
+    color: #fff;
+    font-size: 15px;
+  }
   input[type="text"] {
     width: 100%;
     box-sizing: border-box;
@@ -72,6 +85,14 @@
   <div id="status">Запуск камеры...</div>
 
   <div class="panel">
+    <label for="cooldown">Частота уведомлений:</label>
+    <select id="cooldown">
+      <option value="10">Раз в 10 секунд</option>
+      <option value="30" selected>Раз в 30 секунд</option>
+      <option value="60">Раз в 1 минуту</option>
+      <option value="300">Раз в 5 минут</option>
+    </select>
+
     <input id="msg" type="text" placeholder="Написать сообщение в Telegram..." />
     <button class="green" id="sendMsg">📤 Отправить сообщение</button>
     <button id="ping">🔍 Проверить связь</button>
@@ -90,8 +111,10 @@ const statusEl = document.getElementById('status');
 const msgInput = document.getElementById('msg');
 const sendBtn = document.getElementById('sendMsg');
 const pingBtn = document.getElementById('ping');
+const cooldownSelect = document.getElementById('cooldown');
 
 let prev = null;
+let lastSent = 0; // время последнего уведомления о движении
 
 navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } })
   .then(stream => {
@@ -119,16 +142,24 @@ setInterval(async () => {
     const avg = diff / (cur.length / 4);
 
     if (avg > THRESHOLD) {
-      statusEl.textContent = "🚨 Движение! Отправляю уведомление...";
-      try {
-        const r = await fetch(SERVER_URL + "/motion", { method: "POST" });
-        if (r.ok) {
-          statusEl.textContent = "🚨 Движение! Уведомление отправлено в Telegram.";
-        } else {
-          statusEl.textContent = "Движение есть, но сервер ответил ошибкой " + r.status;
+      const cooldown = parseInt(cooldownSelect.value, 10) * 1000;
+      const now = Date.now();
+      if (now - lastSent >= cooldown) {
+        lastSent = now;
+        statusEl.textContent = "🚨 Движение! Отправляю уведомление...";
+        try {
+          const r = await fetch(SERVER_URL + "/motion", { method: "POST" });
+          if (r.ok) {
+            statusEl.textContent = "🚨 Движение! Уведомление отправлено в Telegram.";
+          } else {
+            statusEl.textContent = "Движение есть, но сервер ответил ошибкой " + r.status;
+          }
+        } catch (e) {
+          statusEl.textContent = "Ошибка отправки: " + e.message;
         }
-      } catch (e) {
-        statusEl.textContent = "Ошибка отправки: " + e.message;
+      } else {
+        const left = Math.ceil((cooldown - (now - lastSent)) / 1000);
+        statusEl.textContent = "Движение есть, но уведомление на паузе. Следующее через " + left + " сек.";
       }
     }
   }
