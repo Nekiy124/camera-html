@@ -104,6 +104,7 @@
 const SERVER_URL = "https://camera-notify.m24s1tn1kof.workers.dev";
 const THRESHOLD = 5;
 const INTERVAL_MS = 1000;
+const FETCH_TIMEOUT_MS = 8000;
 
 const v = document.getElementById('v');
 const c = document.getElementById('c');
@@ -116,6 +117,22 @@ const cooldownSelect = document.getElementById('cooldown');
 
 let prev = null;
 let lastSent = 0;
+
+async function sendMotion() {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    const r = await fetch(SERVER_URL + "/motion", {
+      method: "POST",
+      signal: controller.signal
+    });
+    clearTimeout(timer);
+    return r.ok;
+  } catch (e) {
+    clearTimeout(timer);
+    throw e;
+  }
+}
 
 navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } })
   .then(stream => {
@@ -149,18 +166,15 @@ setInterval(async () => {
         lastSent = now;
         statusEl.textContent = "🚨 Движение! Отправляю уведомление...";
         try {
-          const r = await fetch(SERVER_URL + "/motion", { method: "POST" });
-          if (r.ok) {
+          const ok = await sendMotion();
+          if (ok) {
             statusEl.textContent = "🚨 Движение! Уведомление отправлено в Telegram.";
           } else {
-            statusEl.textContent = "Движение есть, но сервер ответил ошибкой " + r.status;
+            statusEl.textContent = "Движение есть, но сервер вернул ошибку.";
           }
         } catch (e) {
           statusEl.textContent = "Ошибка отправки: " + e.message;
         }
-      } else {
-        const left = Math.ceil((cooldown - (now - lastSent)) / 1000);
-        statusEl.textContent = "Движение есть, но уведомление на паузе. Следующее через " + left + " сек.";
       }
     }
   }
@@ -174,12 +188,16 @@ sendBtn.addEventListener("click", async () => {
     return;
   }
   statusEl.textContent = "Отправляю сообщение...";
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
     const r = await fetch(SERVER_URL + "/message", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text })
+      body: JSON.stringify({ text }),
+      signal: controller.signal
     });
+    clearTimeout(timer);
     if (r.ok) {
       statusEl.textContent = "✅ Сообщение отправлено в Telegram.";
       msgInput.value = "";
@@ -187,20 +205,28 @@ sendBtn.addEventListener("click", async () => {
       statusEl.textContent = "Ошибка сервера: " + r.status;
     }
   } catch (e) {
+    clearTimeout(timer);
     statusEl.textContent = "Ошибка отправки: " + e.message;
   }
 });
 
 pingBtn.addEventListener("click", async () => {
   statusEl.textContent = "Проверяю связь...";
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
-    const r = await fetch(SERVER_URL + "/ping", { method: "POST" });
+    const r = await fetch(SERVER_URL + "/ping", {
+      method: "POST",
+      signal: controller.signal
+    });
+    clearTimeout(timer);
     if (r.ok) {
       statusEl.textContent = "✅ Связь проверена — сообщение отправлено в Telegram.";
     } else {
       statusEl.textContent = "Ошибка сервера: " + r.status;
     }
   } catch (e) {
+    clearTimeout(timer);
     statusEl.textContent = "Ошибка проверки: " + e.message;
   }
 });
