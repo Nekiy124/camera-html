@@ -1,0 +1,24 @@
+name: Download TFJS
+
+on:
+  workflow_dispatch:
+
+jobs:
+  download:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download tf.min.js
+        run: curl -L -o tf.min.js https://unpkg.com/@tensorflow/tfjs@4.20.0/dist/tf.min.js
+
+      - name: Download coco-ssd.min.js
+        run: curl -L -o coco-ssd.min.js https://unpkg.com/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js
+
+      - name: Commit files
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add tf.min.js coco-ssd.min.js
+          git commit -m "Add TFJS and COCO-SSD"
+          git push
