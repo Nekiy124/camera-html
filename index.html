@@ -39,9 +39,9 @@
   </div>
 </div>
 
-<!-- Более надёжный CDN (unpkg) -->
-<script src="https://unpkg.com/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
-<script src="https://unpkg.com/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+<!-- Локальные файлы из репозитория -->
+<script src="./tf.min.js"></script>
+<script src="./coco-ssd.min.js"></script>
 
 <script>
 const SERVER_URL = "https://camera-notify.m24s1tn1kof.workers.dev";
@@ -54,7 +54,6 @@ const WATCH_CLASSES = [
   "bicycle", "bird", "horse", "cow", "sheep", "bear", "elephant"
 ];
 
-// перевод классов на русский для сообщения
 const RU_NAMES = {
   person: "Человек", cat: "Кошка", dog: "Собака", car: "Машина",
   truck: "Грузовик", bus: "Автобус", motorcycle: "Мотоцикл",
@@ -99,9 +98,8 @@ navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } })
     statusEl.textContent = "Ошибка доступа к камере: " + err.message;
   });
 
-// Загрузка модели с таймаутом
 let loadTimer = setTimeout(() => {
-  if (!model) statusEl.textContent = "Нейросеть не загрузилась за 60 сек. Проверь интернет/CDN.";
+  if (!model) statusEl.textContent = "Нейросеть не загрузилась за 60 сек. Проверь файлы ./tf.min.js и ./coco-ssd.min.js.";
 }, 60000);
 
 cocoSsd.load({ base: "lite" })
@@ -142,7 +140,6 @@ setInterval(async () => {
   }
 }, INTERVAL_MS);
 
-// Кнопки
 sendBtn.addEventListener("click", async () => {
   const text = msgInput.value.trim();
   if (!text) { statusEl.textContent = "Введите текст сообщения!"; return; }
