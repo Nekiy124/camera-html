@@ -5,38 +5,23 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Камера наблюдения</title>
 <style>
-  html, body {
-    margin: 0; padding: 0; height: 100%;
-    background: #000; color: #fff; font-family: sans-serif;
-    overflow-y: auto; -webkit-overflow-scrolling: touch;
-  }
-  #app { min-height: 100%; display: flex; flex-direction: column; }
-  video { width: 100%; max-height: 45vh; background: #000; flex-shrink: 0; }
-  #status { padding: 10px 12px; font-size: 15px; white-space: pre-wrap; flex-shrink: 0; }
-  .panel {
-    padding: 12px; background: #111; border-top: 1px solid #222;
-    display: flex; flex-direction: column; gap: 8px; flex-shrink: 0;
-  }
-  label { font-size: 14px; color: #aaa; }
-  select, input[type="text"] {
-    width: 100%; box-sizing: border-box; padding: 10px;
-    border-radius: 8px; border: 1px solid #333;
-    background: #1a1a1a; color: #fff; font-size: 15px;
-  }
-  button {
-    padding: 12px; border-radius: 8px; border: none;
-    background: #2563eb; color: #fff; font-size: 15px; font-weight: 600;
-    cursor: pointer;
-  }
-  button:active { opacity: 0.8; }
-  button.green { background: #16a34a; }
+  html, body { margin:0; padding:0; height:100%; background:#000; color:#fff; font-family:sans-serif; overflow-y:auto; -webkit-overflow-scrolling:touch; }
+  #app { min-height:100%; display:flex; flex-direction:column; }
+  video { width:100%; max-height:45vh; background:#000; flex-shrink:0; }
+  #status { padding:10px 12px; font-size:15px; white-space:pre-wrap; flex-shrink:0; }
+  .panel { padding:12px; background:#111; border-top:1px solid #222; display:flex; flex-direction:column; gap:8px; flex-shrink:0; }
+  label { font-size:14px; color:#aaa; }
+  select, input[type="text"] { width:100%; box-sizing:border-box; padding:10px; border-radius:8px; border:1px solid #333; background:#1a1a1a; color:#fff; font-size:15px; }
+  button { padding:12px; border-radius:8px; border:none; background:#2563eb; color:#fff; font-size:15px; font-weight:600; cursor:pointer; }
+  button:active { opacity:0.8; }
+  button.green { background:#16a34a; }
 </style>
 </head>
 <body>
 <div id="app">
   <video id="v" autoplay playsinline muted></video>
   <canvas id="c" style="display:none"></canvas>
-  <div id="status">Загрузка нейросети...</div>
+  <div id="status">Запуск камеры...</div>
 
   <div class="panel">
     <label for="cooldown">Частота уведомлений:</label>
@@ -54,24 +39,30 @@
   </div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+<!-- Более надёжный CDN (unpkg) -->
+<script src="https://unpkg.com/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
+<script src="https://unpkg.com/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
 
 <script>
 const SERVER_URL = "https://camera-notify.m24s1tn1kof.workers.dev";
-const INTERVAL_MS = 1500;       // как часто проверять кадр
+const INTERVAL_MS = 1500;
 const FETCH_TIMEOUT_MS = 8000;
-const MIN_SCORE = 0.5;          // уверенность нейросети (0..1)
+const MIN_SCORE = 0.5;
 
-// какие объекты считаем «поводом для тревоги»
 const WATCH_CLASSES = [
   "person", "cat", "dog", "car", "truck", "bus", "motorcycle",
   "bicycle", "bird", "horse", "cow", "sheep", "bear", "elephant"
 ];
 
+// перевод классов на русский для сообщения
+const RU_NAMES = {
+  person: "Человек", cat: "Кошка", dog: "Собака", car: "Машина",
+  truck: "Грузовик", bus: "Автобус", motorcycle: "Мотоцикл",
+  bicycle: "Велосипед", bird: "Птица", horse: "Лошадь",
+  cow: "Корова", sheep: "Овца", bear: "Медведь", elephant: "Слон"
+};
+
 const v = document.getElementById('v');
-const c = document.getElementById('c');
-const ctx = c.getContext('2d');
 const statusEl = document.getElementById('status');
 const msgInput = document.getElementById('msg');
 const sendBtn = document.getElementById('sendMsg');
@@ -81,14 +72,14 @@ const cooldownSelect = document.getElementById('cooldown');
 let model = null;
 let lastSent = 0;
 
-async function sendMotion(label, score) {
+async function sendMotion(objectName, score) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
     const r = await fetch(SERVER_URL + "/motion", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ object: label, score: score }),
+      body: JSON.stringify({ object: objectName, score: score }),
       signal: controller.signal
     });
     clearTimeout(timer);
@@ -99,7 +90,6 @@ async function sendMotion(label, score) {
   }
 }
 
-// 1. Запуск камеры
 navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } })
   .then(stream => {
     v.srcObject = stream;
@@ -109,15 +99,22 @@ navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } })
     statusEl.textContent = "Ошибка доступа к камере: " + err.message;
   });
 
-// 2. Загрузка модели COCO-SSD
-cocoSsd.load().then(m => {
-  model = m;
-  statusEl.textContent = "Нейросеть загружена. Идёт наблюдение...";
-}).catch(err => {
-  statusEl.textContent = "Ошибка загрузки нейросети: " + err.message;
-});
+// Загрузка модели с таймаутом
+let loadTimer = setTimeout(() => {
+  if (!model) statusEl.textContent = "Нейросеть не загрузилась за 60 сек. Проверь интернет/CDN.";
+}, 60000);
 
-// 3. Цикл распознавания
+cocoSsd.load({ base: "lite" })
+  .then(m => {
+    clearTimeout(loadTimer);
+    model = m;
+    statusEl.textContent = "Нейросеть загружена. Идёт наблюдение...";
+  })
+  .catch(err => {
+    clearTimeout(loadTimer);
+    statusEl.textContent = "Ошибка загрузки нейросети: " + err.message;
+  });
+
 setInterval(async () => {
   if (!model || !v.videoWidth) return;
 
@@ -133,14 +130,11 @@ setInterval(async () => {
 
     if (now - lastSent >= cooldown) {
       lastSent = now;
-      statusEl.textContent = `🚨 Обнаружен объект: ${top.class} (${(top.score * 100).toFixed(0)}%)`;
+      const ru = RU_NAMES[top.class] || top.class;
+      statusEl.textContent = `🚨 Обнаружено: ${ru} (${(top.score * 100).toFixed(0)}%)`;
       try {
-        const ok = await sendMotion(top.class, top.score);
-        if (ok) {
-          statusEl.textContent = `🚨 Обнаружен объект: ${top.class}. Уведомление отправлено.`;
-        } else {
-          statusEl.textContent = "Объект есть, но сервер вернул ошибку.";
-        }
+        const ok = await sendMotion(ru, top.score);
+        if (ok) statusEl.textContent = `🚨 Обнаружено: ${ru}. Уведомление отправлено.`;
       } catch (e) {
         statusEl.textContent = "Ошибка отправки: " + e.message;
       }
@@ -148,7 +142,7 @@ setInterval(async () => {
   }
 }, INTERVAL_MS);
 
-// Кнопки панели (без изменений)
+// Кнопки
 sendBtn.addEventListener("click", async () => {
   const text = msgInput.value.trim();
   if (!text) { statusEl.textContent = "Введите текст сообщения!"; return; }
@@ -164,7 +158,7 @@ sendBtn.addEventListener("click", async () => {
     });
     clearTimeout(timer);
     if (r.ok) { statusEl.textContent = "✅ Сообщение отправлено в Telegram."; msgInput.value = ""; }
-    else { statusEl.textContent = "Ошибка сервера: " + r.status; }
+    else statusEl.textContent = "Ошибка сервера: " + r.status;
   } catch (e) {
     clearTimeout(timer);
     statusEl.textContent = "Ошибка отправки: " + e.message;
@@ -176,13 +170,10 @@ pingBtn.addEventListener("click", async () => {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
-    const r = await fetch(SERVER_URL + "/ping", {
-      method: "POST",
-      signal: controller.signal
-    });
+    const r = await fetch(SERVER_URL + "/ping", { method: "POST", signal: controller.signal });
     clearTimeout(timer);
-    if (r.ok) { statusEl.textContent = "✅ Связь проверена — сообщение отправлено в Telegram."; }
-    else { statusEl.textContent = "Ошибка сервера: " + r.status; }
+    if (r.ok) statusEl.textContent = "✅ Связь проверена — сообщение отправлено в Telegram.";
+    else statusEl.textContent = "Ошибка сервера: " + r.status;
   } catch (e) {
     clearTimeout(timer);
     statusEl.textContent = "Ошибка проверки: " + e.message;
