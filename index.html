@@ -45,14 +45,12 @@
 <script>
 const SERVER_URL = "https://camera-notify.m24s1tn1kof.workers.dev";
 const INTERVAL_MS = 1000;
-const FETCH_TIMEOUT_MS = 8000;
+const FETCH_TIMEOUT_MS = 20000; // увеличен до 20 секунд
 
-// Параметры детекции объектов
-const MIN_SCORE = 0.4; // порог уверенности нейросети (0.3–0.5)
+const MIN_SCORE = 0.4; // порог уверенности нейросети
 
-// Параметры сравнения пикселей (только крупные изменения)
-const PIXEL_DIFF_LIMIT = 40;   // разница пикселя, выше которой считаем его «сильно изменившимся»
-const MIN_CHANGED_RATIO = 0.08; // минимум 8% пикселей кадра должны измениться
+const PIXEL_DIFF_LIMIT = 40;
+const MIN_CHANGED_RATIO = 0.04; // 4% кадра (было 8%)
 
 const WATCH_CLASSES = [
   "person", "cat", "dog", "car", "truck", "bus", "motorcycle",
@@ -97,7 +95,7 @@ async function sendMotion(objectName, score) {
   }
 }
 
-async function processDetection(source) {
+async function processDetection() {
   const cooldown = parseInt(cooldownSelect.value, 10) * 1000;
   const now = Date.now();
   if (now - lastSent < cooldown) return;
@@ -119,11 +117,12 @@ async function processDetection(source) {
 
   lastSent = now;
   const scoreText = score ? ` (${(score * 100).toFixed(0)}%)` : "";
-  statusEl.textContent = `🚨 Обнаружено: ${objectName}${scoreText}`;
+  statusEl.textContent = `🚨 Обнаружено: ${objectName}${scoreText}. Отправляю...`;
 
   try {
     const ok = await sendMotion(objectName, score);
     if (ok) statusEl.textContent = `🚨 Обнаружено: ${objectName}. Уведомление отправлено.`;
+    else statusEl.textContent = `Обнаружено: ${objectName}, но сервер вернул ошибку.`;
   } catch (e) {
     statusEl.textContent = "Ошибка отправки: " + e.message;
   }
@@ -156,12 +155,12 @@ cocoSsd.load({ base: "lite_mobilenet_v2" })
 setInterval(async () => {
   if (!v.videoWidth) return;
 
-  // 1. Сравнение пикселей (только крупные изменения)
   c.width = 160;
   c.height = 120;
   ctx.drawImage(v, 0, 0, c.width, c.height);
   const cur = ctx.getImageData(0, 0, c.width, c.height).data;
 
+  let pixelTrigger = false;
   if (prev) {
     let diffSum = 0;
     let changed = 0;
@@ -175,23 +174,22 @@ setInterval(async () => {
     }
     const avg = diffSum / total;
     const ratio = changed / total;
-
-    if (avg > 15 && ratio > MIN_CHANGED_RATIO) {
-      await processDetection("pixels");
-      prev = cur;
-      return;
-    }
+    if (avg > 15 && ratio > MIN_CHANGED_RATIO) pixelTrigger = true;
   }
   prev = cur;
 
-  // 2. Периодическая проверка нейросетью (на случай медленного появления объекта)
+  if (pixelTrigger) {
+    await processDetection();
+    return;
+  }
+
   if (model) {
     const detections = await model.detect(v);
     const interesting = detections.filter(d =>
       WATCH_CLASSES.includes(d.class) && d.score >= MIN_SCORE
     );
     if (interesting.length > 0) {
-      await processDetection("ai");
+      await processDetection();
     }
   }
 }, INTERVAL_MS);
