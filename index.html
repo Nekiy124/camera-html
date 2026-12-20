@@ -102,7 +102,7 @@ let loadTimer = setTimeout(() => {
   if (!model) statusEl.textContent = "Нейросеть не загрузилась за 60 сек. Проверь файлы ./tf.min.js и ./coco-ssd.min.js.";
 }, 60000);
 
-cocoSsd.load({ base: "lite" })
+cocoSsd.load({ base: "lite_mobilenet_v2" })
   .then(m => {
     clearTimeout(loadTimer);
     model = m;
