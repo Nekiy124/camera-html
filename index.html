@@ -39,15 +39,20 @@
   </div>
 </div>
 
-<!-- Локальные файлы из репозитория -->
 <script src="./tf.min.js"></script>
 <script src="./coco-ssd.min.js"></script>
 
 <script>
 const SERVER_URL = "https://camera-notify.m24s1tn1kof.workers.dev";
-const INTERVAL_MS = 1500;
+const INTERVAL_MS = 1000;
 const FETCH_TIMEOUT_MS = 8000;
-const MIN_SCORE = 0.5;
+
+// Параметры детекции объектов
+const MIN_SCORE = 0.4; // порог уверенности нейросети (0.3–0.5)
+
+// Параметры сравнения пикселей (только крупные изменения)
+const PIXEL_DIFF_LIMIT = 40;   // разница пикселя, выше которой считаем его «сильно изменившимся»
+const MIN_CHANGED_RATIO = 0.08; // минимум 8% пикселей кадра должны измениться
 
 const WATCH_CLASSES = [
   "person", "cat", "dog", "car", "truck", "bus", "motorcycle",
@@ -62,6 +67,8 @@ const RU_NAMES = {
 };
 
 const v = document.getElementById('v');
+const c = document.getElementById('c');
+const ctx = c.getContext('2d');
 const statusEl = document.getElementById('status');
 const msgInput = document.getElementById('msg');
 const sendBtn = document.getElementById('sendMsg');
@@ -69,6 +76,7 @@ const pingBtn = document.getElementById('ping');
 const cooldownSelect = document.getElementById('cooldown');
 
 let model = null;
+let prev = null;
 let lastSent = 0;
 
 async function sendMotion(objectName, score) {
@@ -89,6 +97,38 @@ async function sendMotion(objectName, score) {
   }
 }
 
+async function processDetection(source) {
+  const cooldown = parseInt(cooldownSelect.value, 10) * 1000;
+  const now = Date.now();
+  if (now - lastSent < cooldown) return;
+
+  let objectName = "Неопознанный объект";
+  let score = 0;
+
+  if (model) {
+    const detections = await model.detect(v);
+    const interesting = detections.filter(d =>
+      WATCH_CLASSES.includes(d.class) && d.score >= MIN_SCORE
+    );
+    if (interesting.length > 0) {
+      const top = interesting.reduce((a, b) => (a.score > b.score ? a : b));
+      objectName = RU_NAMES[top.class] || top.class;
+      score = top.score;
+    }
+  }
+
+  lastSent = now;
+  const scoreText = score ? ` (${(score * 100).toFixed(0)}%)` : "";
+  statusEl.textContent = `🚨 Обнаружено: ${objectName}${scoreText}`;
+
+  try {
+    const ok = await sendMotion(objectName, score);
+    if (ok) statusEl.textContent = `🚨 Обнаружено: ${objectName}. Уведомление отправлено.`;
+  } catch (e) {
+    statusEl.textContent = "Ошибка отправки: " + e.message;
+  }
+}
+
 navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } })
   .then(stream => {
     v.srcObject = stream;
@@ -99,7 +139,7 @@ navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } })
   });
 
 let loadTimer = setTimeout(() => {
-  if (!model) statusEl.textContent = "Нейросеть не загрузилась за 60 сек. Проверь файлы ./tf.min.js и ./coco-ssd.min.js.";
+  if (!model) statusEl.textContent = "Нейросеть не загрузилась за 60 сек. Проверь ./tf.min.js и ./coco-ssd.min.js.";
 }, 60000);
 
 cocoSsd.load({ base: "lite_mobilenet_v2" })
@@ -114,28 +154,44 @@ cocoSsd.load({ base: "lite_mobilenet_v2" })
   });
 
 setInterval(async () => {
-  if (!model || !v.videoWidth) return;
+  if (!v.videoWidth) return;
 
-  const detections = await model.detect(v);
-  const interesting = detections.filter(d =>
-    WATCH_CLASSES.includes(d.class) && d.score >= MIN_SCORE
-  );
+  // 1. Сравнение пикселей (только крупные изменения)
+  c.width = 160;
+  c.height = 120;
+  ctx.drawImage(v, 0, 0, c.width, c.height);
+  const cur = ctx.getImageData(0, 0, c.width, c.height).data;
 
-  if (interesting.length > 0) {
-    const top = interesting.reduce((a, b) => (a.score > b.score ? a : b));
-    const cooldown = parseInt(cooldownSelect.value, 10) * 1000;
-    const now = Date.now();
+  if (prev) {
+    let diffSum = 0;
+    let changed = 0;
+    const total = cur.length / 4;
+    for (let i = 0; i < cur.length; i += 4) {
+      const d = Math.abs(cur[i] - prev[i]) +
+                Math.abs(cur[i+1] - prev[i+1]) +
+                Math.abs(cur[i+2] - prev[i+2]);
+      diffSum += d;
+      if (d > PIXEL_DIFF_LIMIT) changed++;
+    }
+    const avg = diffSum / total;
+    const ratio = changed / total;
 
-    if (now - lastSent >= cooldown) {
-      lastSent = now;
-      const ru = RU_NAMES[top.class] || top.class;
-      statusEl.textContent = `🚨 Обнаружено: ${ru} (${(top.score * 100).toFixed(0)}%)`;
-      try {
-        const ok = await sendMotion(ru, top.score);
-        if (ok) statusEl.textContent = `🚨 Обнаружено: ${ru}. Уведомление отправлено.`;
-      } catch (e) {
-        statusEl.textContent = "Ошибка отправки: " + e.message;
-      }
+    if (avg > 15 && ratio > MIN_CHANGED_RATIO) {
+      await processDetection("pixels");
+      prev = cur;
+      return;
+    }
+  }
+  prev = cur;
+
+  // 2. Периодическая проверка нейросетью (на случай медленного появления объекта)
+  if (model) {
+    const detections = await model.detect(v);
+    const interesting = detections.filter(d =>
+      WATCH_CLASSES.includes(d.class) && d.score >= MIN_SCORE
+    );
+    if (interesting.length > 0) {
+      await processDetection("ai");
     }
   }
 }, INTERVAL_MS);
