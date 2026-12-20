@@ -6,72 +6,26 @@
 <title>Камера наблюдения</title>
 <style>
   html, body {
-    margin: 0;
-    padding: 0;
-    height: 100%;
-    background: #000;
-    color: #fff;
-    font-family: sans-serif;
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
+    margin: 0; padding: 0; height: 100%;
+    background: #000; color: #fff; font-family: sans-serif;
+    overflow-y: auto; -webkit-overflow-scrolling: touch;
   }
-  #app {
-    min-height: 100%;
-    display: flex;
-    flex-direction: column;
-  }
-  video {
-    width: 100%;
-    max-height: 45vh;
-    background: #000;
-    flex-shrink: 0;
-  }
-  #status {
-    padding: 10px 12px;
-    font-size: 15px;
-    white-space: pre-wrap;
-    flex-shrink: 0;
-  }
+  #app { min-height: 100%; display: flex; flex-direction: column; }
+  video { width: 100%; max-height: 45vh; background: #000; flex-shrink: 0; }
+  #status { padding: 10px 12px; font-size: 15px; white-space: pre-wrap; flex-shrink: 0; }
   .panel {
-    padding: 12px;
-    background: #111;
-    border-top: 1px solid #222;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    flex-shrink: 0;
+    padding: 12px; background: #111; border-top: 1px solid #222;
+    display: flex; flex-direction: column; gap: 8px; flex-shrink: 0;
   }
-  label {
-    font-size: 14px;
-    color: #aaa;
-  }
-  select {
-    width: 100%;
-    padding: 10px;
-    border-radius: 8px;
-    border: 1px solid #333;
-    background: #1a1a1a;
-    color: #fff;
-    font-size: 15px;
-  }
-  input[type="text"] {
-    width: 100%;
-    box-sizing: border-box;
-    padding: 10px;
-    border-radius: 8px;
-    border: 1px solid #333;
-    background: #1a1a1a;
-    color: #fff;
-    font-size: 15px;
+  label { font-size: 14px; color: #aaa; }
+  select, input[type="text"] {
+    width: 100%; box-sizing: border-box; padding: 10px;
+    border-radius: 8px; border: 1px solid #333;
+    background: #1a1a1a; color: #fff; font-size: 15px;
   }
   button {
-    padding: 12px;
-    border-radius: 8px;
-    border: none;
-    background: #2563eb;
-    color: #fff;
-    font-size: 15px;
-    font-weight: 600;
+    padding: 12px; border-radius: 8px; border: none;
+    background: #2563eb; color: #fff; font-size: 15px; font-weight: 600;
     cursor: pointer;
   }
   button:active { opacity: 0.8; }
@@ -82,7 +36,7 @@
 <div id="app">
   <video id="v" autoplay playsinline muted></video>
   <canvas id="c" style="display:none"></canvas>
-  <div id="status">Запуск камеры...</div>
+  <div id="status">Загрузка нейросети...</div>
 
   <div class="panel">
     <label for="cooldown">Частота уведомлений:</label>
@@ -100,11 +54,20 @@
   </div>
 </div>
 
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+
 <script>
 const SERVER_URL = "https://camera-notify.m24s1tn1kof.workers.dev";
-const THRESHOLD = 5;
-const INTERVAL_MS = 1000;
+const INTERVAL_MS = 1500;       // как часто проверять кадр
 const FETCH_TIMEOUT_MS = 8000;
+const MIN_SCORE = 0.5;          // уверенность нейросети (0..1)
+
+// какие объекты считаем «поводом для тревоги»
+const WATCH_CLASSES = [
+  "person", "cat", "dog", "car", "truck", "bus", "motorcycle",
+  "bicycle", "bird", "horse", "cow", "sheep", "bear", "elephant"
+];
 
 const v = document.getElementById('v');
 const c = document.getElementById('c');
@@ -115,15 +78,17 @@ const sendBtn = document.getElementById('sendMsg');
 const pingBtn = document.getElementById('ping');
 const cooldownSelect = document.getElementById('cooldown');
 
-let prev = null;
+let model = null;
 let lastSent = 0;
 
-async function sendMotion() {
+async function sendMotion(label, score) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
     const r = await fetch(SERVER_URL + "/motion", {
       method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ object: label, score: score }),
       signal: controller.signal
     });
     clearTimeout(timer);
@@ -134,59 +99,59 @@ async function sendMotion() {
   }
 }
 
+// 1. Запуск камеры
 navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } })
   .then(stream => {
     v.srcObject = stream;
-    statusEl.textContent = "Камера работает. Идёт наблюдение...";
+    statusEl.textContent = "Камера работает. Загружаю нейросеть...";
   })
   .catch(err => {
     statusEl.textContent = "Ошибка доступа к камере: " + err.message;
   });
 
+// 2. Загрузка модели COCO-SSD
+cocoSsd.load().then(m => {
+  model = m;
+  statusEl.textContent = "Нейросеть загружена. Идёт наблюдение...";
+}).catch(err => {
+  statusEl.textContent = "Ошибка загрузки нейросети: " + err.message;
+});
+
+// 3. Цикл распознавания
 setInterval(async () => {
-  if (!v.videoWidth) return;
-  c.width = v.videoWidth;
-  c.height = v.videoHeight;
-  ctx.drawImage(v, 0, 0, c.width, c.height);
-  const cur = ctx.getImageData(0, 0, c.width, c.height).data;
+  if (!model || !v.videoWidth) return;
 
-  if (prev) {
-    let diff = 0;
-    for (let i = 0; i < cur.length; i += 4) {
-      diff += Math.abs(cur[i] - prev[i])
-            + Math.abs(cur[i+1] - prev[i+1])
-            + Math.abs(cur[i+2] - prev[i+2]);
-    }
-    const avg = diff / (cur.length / 4);
+  const detections = await model.detect(v);
+  const interesting = detections.filter(d =>
+    WATCH_CLASSES.includes(d.class) && d.score >= MIN_SCORE
+  );
 
-    if (avg > THRESHOLD) {
-      const cooldown = parseInt(cooldownSelect.value, 10) * 1000;
-      const now = Date.now();
-      if (now - lastSent >= cooldown) {
-        lastSent = now;
-        statusEl.textContent = "🚨 Движение! Отправляю уведомление...";
-        try {
-          const ok = await sendMotion();
-          if (ok) {
-            statusEl.textContent = "🚨 Движение! Уведомление отправлено в Telegram.";
-          } else {
-            statusEl.textContent = "Движение есть, но сервер вернул ошибку.";
-          }
-        } catch (e) {
-          statusEl.textContent = "Ошибка отправки: " + e.message;
+  if (interesting.length > 0) {
+    const top = interesting.reduce((a, b) => (a.score > b.score ? a : b));
+    const cooldown = parseInt(cooldownSelect.value, 10) * 1000;
+    const now = Date.now();
+
+    if (now - lastSent >= cooldown) {
+      lastSent = now;
+      statusEl.textContent = `🚨 Обнаружен объект: ${top.class} (${(top.score * 100).toFixed(0)}%)`;
+      try {
+        const ok = await sendMotion(top.class, top.score);
+        if (ok) {
+          statusEl.textContent = `🚨 Обнаружен объект: ${top.class}. Уведомление отправлено.`;
+        } else {
+          statusEl.textContent = "Объект есть, но сервер вернул ошибку.";
         }
+      } catch (e) {
+        statusEl.textContent = "Ошибка отправки: " + e.message;
       }
     }
   }
-  prev = cur;
 }, INTERVAL_MS);
 
+// Кнопки панели (без изменений)
 sendBtn.addEventListener("click", async () => {
   const text = msgInput.value.trim();
-  if (!text) {
-    statusEl.textContent = "Введите текст сообщения!";
-    return;
-  }
+  if (!text) { statusEl.textContent = "Введите текст сообщения!"; return; }
   statusEl.textContent = "Отправляю сообщение...";
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
@@ -198,12 +163,8 @@ sendBtn.addEventListener("click", async () => {
       signal: controller.signal
     });
     clearTimeout(timer);
-    if (r.ok) {
-      statusEl.textContent = "✅ Сообщение отправлено в Telegram.";
-      msgInput.value = "";
-    } else {
-      statusEl.textContent = "Ошибка сервера: " + r.status;
-    }
+    if (r.ok) { statusEl.textContent = "✅ Сообщение отправлено в Telegram."; msgInput.value = ""; }
+    else { statusEl.textContent = "Ошибка сервера: " + r.status; }
   } catch (e) {
     clearTimeout(timer);
     statusEl.textContent = "Ошибка отправки: " + e.message;
@@ -220,11 +181,8 @@ pingBtn.addEventListener("click", async () => {
       signal: controller.signal
     });
     clearTimeout(timer);
-    if (r.ok) {
-      statusEl.textContent = "✅ Связь проверена — сообщение отправлено в Telegram.";
-    } else {
-      statusEl.textContent = "Ошибка сервера: " + r.status;
-    }
+    if (r.ok) { statusEl.textContent = "✅ Связь проверена — сообщение отправлено в Telegram."; }
+    else { statusEl.textContent = "Ошибка сервера: " + r.status; }
   } catch (e) {
     clearTimeout(timer);
     statusEl.textContent = "Ошибка проверки: " + e.message;
